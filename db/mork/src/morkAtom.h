@@ -121,8 +121,9 @@ public: // errors
 public: // yarns
   
   mork_bool   AsBuf(morkBuf& outBuf) const;
-  mork_bool   AliasYarn(mdbYarn* outYarn) const;
-  mork_bool   GetYarn(mdbYarn* outYarn) const;
+  // A missing atom produces an empty yarn.
+  static mork_bool AliasYarn(const morkAtom* atom, mdbYarn* outYarn);
+  static mork_bool GetYarn(const morkAtom* atom, mdbYarn* outYarn);
 
 private: // copying is not allowed
   morkAtom(const morkAtom& other);

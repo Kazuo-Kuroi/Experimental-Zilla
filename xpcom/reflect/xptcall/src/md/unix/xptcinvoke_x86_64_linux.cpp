@@ -79,7 +79,7 @@ invoke_copy_to_stack(PRUint64 * d, PRUint32 paramCount, nsXPTCVariant * s,
 {
     PRUint32 nr_gpr = 1; // skip one GP register for 'that'
     PRUint32 nr_fpr = 0;
-    PRUint64 value;
+    PRUint64 value = 0;
 
     for (uint32 i = 0; i < paramCount; i++, s++) {
         if (s->IsPtrData())
@@ -131,6 +131,56 @@ invoke_copy_to_stack(PRUint64 * d, PRUint32 paramCount, nsXPTCVariant * s,
     }
 }
 
+// The caller supplies an even number of stack words, including padding.
+// Lay them out explicitly so compiler choices for alloca alignment cannot
+// change the position of the first argument at the indirect call.
+extern "C" nsresult xptc_invoke_amd64(PRUint64 aMethod,
+                                    const PRUint64* aGPRs,
+                                    const double* aFPRs,
+                                    const PRUint64* aStack,
+                                    size_t aStackWords);
+asm(
+    ".text\n"
+    ".type xptc_invoke_amd64,@function\n"
+    ".hidden xptc_invoke_amd64\n"
+    "xptc_invoke_amd64:\n"
+    ".cfi_startproc\n"
+    "pushq %rbp\n"
+    ".cfi_def_cfa_offset 16\n"
+    ".cfi_offset %rbp, -16\n"
+    "movq %rsp, %rbp\n"
+    ".cfi_def_cfa_register %rbp\n"
+    "movq %rdi, %r10\n"
+    "movq %rsi, %r11\n"
+    "leaq (,%r8,8), %rax\n"
+    "subq %rax, %rsp\n"
+    "movq %rsp, %rdi\n"
+    "movq %rcx, %rsi\n"
+    "movq %r8, %rcx\n"
+    "rep movsq\n"
+    "movsd 0(%rdx), %xmm0\n"
+    "movsd 8(%rdx), %xmm1\n"
+    "movsd 16(%rdx), %xmm2\n"
+    "movsd 24(%rdx), %xmm3\n"
+    "movsd 32(%rdx), %xmm4\n"
+    "movsd 40(%rdx), %xmm5\n"
+    "movsd 48(%rdx), %xmm6\n"
+    "movsd 56(%rdx), %xmm7\n"
+    "movq 0(%r11), %rdi\n"
+    "movq 8(%r11), %rsi\n"
+    "movq 16(%r11), %rdx\n"
+    "movq 24(%r11), %rcx\n"
+    "movq 32(%r11), %r8\n"
+    "movq 40(%r11), %r9\n"
+    "call *%r10\n"
+    "leave\n"
+    ".cfi_def_cfa %rsp, 8\n"
+    ".cfi_restore %rbp\n"
+    "ret\n"
+    ".cfi_endproc\n"
+    ".size xptc_invoke_amd64, .-xptc_invoke_amd64\n"
+);
+
 extern "C"
 XPTC_PUBLIC_API(nsresult)
 XPTC_InvokeByIndex(nsISupports * that, PRUint32 methodIndex,
@@ -138,74 +188,17 @@ XPTC_InvokeByIndex(nsISupports * that, PRUint32 methodIndex,
 {
     PRUint32 nr_gpr, nr_fpr, nr_stack;
     invoke_count_words(paramCount, params, nr_gpr, nr_fpr, nr_stack);
-    
-    // Stack, if used, must be 16-bytes aligned
-    if (nr_stack)
-        nr_stack = (nr_stack + 1) & ~1;
 
-    // Load parameters to stack, if necessary
-    PRUint64 *stack = (PRUint64 *) __builtin_alloca(nr_stack * 8);
-    PRUint64 gpregs[GPR_COUNT];
-    double fpregs[FPR_COUNT];
+    const size_t stackWords = (static_cast<size_t>(nr_stack) + 1) & ~size_t(1);
+    PRUint64 *stack = static_cast<PRUint64 *>(
+        __builtin_alloca(stackWords * sizeof(PRUint64)));
+    if (stackWords)
+        stack[stackWords - 1] = 0;
+
+    PRUint64 gpregs[GPR_COUNT] = { reinterpret_cast<PRUint64>(that) };
+    double fpregs[FPR_COUNT] = { 0 };
     invoke_copy_to_stack(stack, paramCount, params, gpregs, fpregs);
 
-    // Load FPR registers from fpregs[]
-    register double d0 asm("xmm0");
-    register double d1 asm("xmm1");
-    register double d2 asm("xmm2");
-    register double d3 asm("xmm3");
-    register double d4 asm("xmm4");
-    register double d5 asm("xmm5");
-    register double d6 asm("xmm6");
-    register double d7 asm("xmm7");
-
-    switch (nr_fpr) {
-#define ARG_FPR(N) \
-    case N+1: d##N = fpregs[N];
-        ARG_FPR(7);
-        ARG_FPR(6);
-        ARG_FPR(5);
-        ARG_FPR(4);
-        ARG_FPR(3);
-        ARG_FPR(2);
-        ARG_FPR(1);
-        ARG_FPR(0);
-    case 0:;
-#undef ARG_FPR
-    }
-    
-    // Load GPR registers from gpregs[]
-    register PRUint64 a0 asm("rdi");
-    register PRUint64 a1 asm("rsi");
-    register PRUint64 a2 asm("rdx");
-    register PRUint64 a3 asm("rcx");
-    register PRUint64 a4 asm("r8");
-    register PRUint64 a5 asm("r9");
-    
-    switch (nr_gpr) {
-#define ARG_GPR(N) \
-    case N+1: a##N = gpregs[N];
-        ARG_GPR(5);
-        ARG_GPR(4);
-        ARG_GPR(3);
-        ARG_GPR(2);
-        ARG_GPR(1);
-    case 1: a0 = (PRUint64) that;
-    case 0:;
-#undef ARG_GPR
-    }
-
-    // Ensure that assignments to SSE registers won't be optimized away
-    asm("" ::
-        "x" (d0), "x" (d1), "x" (d2), "x" (d3),
-        "x" (d4), "x" (d5), "x" (d6), "x" (d7));
-    
-    // Get pointer to method
-    PRUint64 methodAddress = *((PRUint64 *)that);
-    methodAddress += 8 * methodIndex;
-    methodAddress = *((PRUint64 *)methodAddress);
-    
-    typedef PRUint32 (*Method)(PRUint64, PRUint64, PRUint64, PRUint64, PRUint64, PRUint64);
-    PRUint32 result = ((Method)methodAddress)(a0, a1, a2, a3, a4, a5);
-    return result;
+    const PRUint64 *vtable = *reinterpret_cast<const PRUint64 * const *>(that);
+    return xptc_invoke_amd64(vtable[methodIndex], gpregs, fpregs, stack, stackWords);
 }

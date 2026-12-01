@@ -2,6 +2,9 @@
 
 #include "nsWeakReference.h"
 #include "nsBaseWidget.h"
+#include "nsClipboardHelper.h"
+#include "nsHTMLFormatConverter.h"
+#include "nsTransferable.h"
 #include "nsComponentManagerUtils.h"
 #include "nsGfxCIID.h"
 #include "nsIDOMKeyEvent.h"
@@ -21,6 +24,7 @@
 
 nsresult EnsureFltkUIThread();
 NS_IMETHODIMP CreateFltkAppShell(nsISupports*, REFNSIID, void**);
+NS_IMETHODIMP CreateFltkClipboard(nsISupports*, REFNSIID, void**);
 NS_IMETHODIMP CreateFltkLookAndFeel(nsISupports*, REFNSIID, void**);
 
 namespace {
@@ -898,7 +902,15 @@ nsFltkWidget::HandleInput(int aEvent)
 NS_GENERIC_FACTORY_CONSTRUCTOR(nsFltkToolkit)
 NS_GENERIC_FACTORY_CONSTRUCTOR(nsFltkWidget)
 
+NS_GENERIC_FACTORY_CONSTRUCTOR(nsClipboardHelper)
+NS_GENERIC_FACTORY_CONSTRUCTOR(nsHTMLFormatConverter)
+NS_GENERIC_FACTORY_CONSTRUCTOR(nsTransferable)
+
 const nsModuleComponentInfo kComponents[] = {
+  { "FLTK Clipboard", NS_CLIPBOARD_CID, "@mozilla.org/widget/clipboard;1", CreateFltkClipboard },
+  { "Clipboard Helper", NS_CLIPBOARDHELPER_CID, "@mozilla.org/widget/clipboardhelper;1", nsClipboardHelperConstructor },
+  { "HTML Format Converter", NS_HTMLFORMATCONVERTER_CID, "@mozilla.org/widget/htmlformatconverter;1", nsHTMLFormatConverterConstructor },
+  { "Transferable", NS_TRANSFERABLE_CID, "@mozilla.org/widget/transferable;1", nsTransferableConstructor },
   { "FLTK Look and Feel", NS_LOOKANDFEEL_CID, "@mozilla.org/widget/lookandfeel;1", CreateFltkLookAndFeel },
   { "FLTK App Shell", NS_APPSHELL_CID, "@mozilla.org/widget/appshell/fltk;1", CreateFltkAppShell },
   { "FLTK Toolkit", NS_TOOLKIT_CID, "@mozilla.org/widget/toolkit/fltk;1", nsFltkToolkitConstructor },

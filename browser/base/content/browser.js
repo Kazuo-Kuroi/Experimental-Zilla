@@ -3608,7 +3608,9 @@ nsBrowserStatusHandler.prototype =
 
     // Initialize the security button's state and tooltip text
     var securityUI = getBrowser().securityUI;
-    this.onSecurityChange(null, null, securityUI.state);
+    var state = securityUI ? securityUI.state :
+                Components.interfaces.nsIWebProgressListener.STATE_IS_INSECURE;
+    this.onSecurityChange(null, null, state);
   },
 
   destroy : function()
@@ -3977,10 +3979,11 @@ nsBrowserStatusHandler.prototype =
     }
 
     var securityUI = gBrowser.securityUI;
-    this.securityButton.setAttribute("tooltiptext", securityUI.tooltipText);
+    var tooltip = securityUI ? securityUI.tooltipText : "";
+    this.securityButton.setAttribute("tooltiptext", tooltip);
     var lockIcon = document.getElementById("lock-icon");
     if (lockIcon)
-      lockIcon.setAttribute("tooltiptext", securityUI.tooltipText);
+      lockIcon.setAttribute("tooltiptext", tooltip);
   },
 
   // simulate all change notifications after switching tabs
