@@ -2,7 +2,10 @@
 
 #include "nsWeakReference.h"
 #include "nsBaseWidget.h"
+#include "nsComponentManagerUtils.h"
+#include "nsGfxCIID.h"
 #include "nsIDOMKeyEvent.h"
+#include "nsIFltkPaintTarget.h"
 #include "nsIGenericFactory.h"
 #include "nsIRegion.h"
 #include "nsIRenderingContext.h"
@@ -18,6 +21,7 @@
 
 nsresult EnsureFltkUIThread();
 NS_IMETHODIMP CreateFltkAppShell(nsISupports*, REFNSIID, void**);
+NS_IMETHODIMP CreateFltkLookAndFeel(nsISupports*, REFNSIID, void**);
 
 namespace {
 
@@ -82,12 +86,15 @@ public:
 
 NS_IMPL_ISUPPORTS1(nsFltkToolkit, nsIToolkit)
 
-class nsFltkWidget : public nsBaseWidget
+class nsFltkWidget : public nsBaseWidget, public nsIFltkPaintTarget
 {
 public:
   nsFltkWidget()
     : mWindow(nsnull), mParent(nsnull), mPreferredWidth(0), mPreferredHeight(0) {}
   virtual ~nsFltkWidget() { DestroyNative(); }
+
+  NS_DECL_ISUPPORTS_INHERITED
+  NS_IMETHOD GetFltkDrawingSurface(nsIFltkDrawingSurface** aSurface);
 
   NS_IMETHOD Create(nsIWidget* aParent, const nsRect& aRect, EVENT_CALLBACK aCallback,
                     nsIDeviceContext* aContext, nsIAppShell* aShell,
@@ -186,11 +193,14 @@ public:
 private:
   void DestroyNative();
   int HandleKey(int aEvent);
+  nsCOMPtr<nsIFltkDrawingSurface> mSurface;
   NativeWindow* mWindow;
   nsIWidget* mParent; // The parent's child list owns a reference to this widget.
   PRInt32 mPreferredWidth;
   PRInt32 mPreferredHeight;
 };
+
+NS_IMPL_ISUPPORTS_INHERITED1(nsFltkWidget, nsBaseWidget, nsIFltkPaintTarget)
 
 std::list<NativeWindow*> NativeWindow::sWindows;
 NativeWindow* NativeWindow::sMouseCapture = nsnull;
@@ -393,6 +403,7 @@ nsFltkWidget::DestroyNative()
 {
   NativeWindow* window = mWindow;
   mWindow = nsnull;
+  mSurface = nsnull;
   // Hold both native windows while FLTK detaches the child. A focus
   // callback can enter a nested loop and destroy its parent.
   NativeWindow::CallbackScope windowScope(window);
@@ -606,6 +617,30 @@ nsFltkWidget::InvalidateRegion(const nsIRegion* aRegion, PRBool aSync)
   return Invalidate(bounds, aSync);
 }
 
+NS_IMETHODIMP
+nsFltkWidget::GetFltkDrawingSurface(nsIFltkDrawingSurface** aSurface)
+{
+  NS_ENSURE_ARG_POINTER(aSurface);
+  *aSurface = nsnull;
+  NS_ENSURE_STATE(mWindow);
+
+  PRUint32 width = 0, height = 0;
+  if (mSurface)
+    mSurface->GetDimensions(&width, &height);
+  if (width != static_cast<PRUint32>(mBounds.width) ||
+      height != static_cast<PRUint32>(mBounds.height)) {
+    static const nsCID kSurfaceCID = NS_FLTKDRAWINGSURFACE_CID;
+    nsresult rv;
+    nsCOMPtr<nsIFltkDrawingSurface> replacement = do_CreateInstance(kSurfaceCID, &rv);
+    NS_ENSURE_SUCCESS(rv, rv);
+    rv = replacement->Init(mBounds.width, mBounds.height, PR_FALSE);
+    NS_ENSURE_SUCCESS(rv, rv);
+    mSurface = replacement;
+  }
+  NS_ADDREF(*aSurface = mSurface);
+  return NS_OK;
+}
+
 void
 nsFltkWidget::NativePaint(const nsRect& aRect)
 {
@@ -614,12 +649,25 @@ nsFltkWidget::NativePaint(const nsRect& aRect)
   if (!context)
     return;
 
+  static NS_DEFINE_CID(kRegionCID, NS_REGION_CID);
+  nsCOMPtr<nsIRegion> clip = do_CreateInstance(kRegionCID);
+  if (!clip || NS_FAILED(clip->Init()))
+    return;
+  clip->SetTo(aRect.x, aRect.y, aRect.width, aRect.height);
+  if (NS_FAILED(context->SetClipRegion(*clip, nsClipCombine_kReplace)))
+    return;
+
+  nsCOMPtr<nsIFltkDrawingSurface> surface = mSurface;
+  const nsRect initialBounds = mBounds;
   nsRect damage(aRect);
   nsPaintEvent event(PR_TRUE, NS_PAINT, this);
   event.rect = &damage;
   event.renderingContext = context;
   nsEventStatus status;
   DispatchEvent(&event, status);
+  if (mWindow && surface && surface == mSurface &&
+      initialBounds.width == mBounds.width && initialBounds.height == mBounds.height)
+    surface->Present(aRect);
 }
 
 NS_IMETHODIMP
@@ -851,6 +899,7 @@ NS_GENERIC_FACTORY_CONSTRUCTOR(nsFltkToolkit)
 NS_GENERIC_FACTORY_CONSTRUCTOR(nsFltkWidget)
 
 const nsModuleComponentInfo kComponents[] = {
+  { "FLTK Look and Feel", NS_LOOKANDFEEL_CID, "@mozilla.org/widget/lookandfeel;1", CreateFltkLookAndFeel },
   { "FLTK App Shell", NS_APPSHELL_CID, "@mozilla.org/widget/appshell/fltk;1", CreateFltkAppShell },
   { "FLTK Toolkit", NS_TOOLKIT_CID, "@mozilla.org/widget/toolkit/fltk;1", nsFltkToolkitConstructor },
   { "FLTK Window", NS_WINDOW_CID, "@mozilla.org/widgets/window/fltk;1", nsFltkWidgetConstructor },

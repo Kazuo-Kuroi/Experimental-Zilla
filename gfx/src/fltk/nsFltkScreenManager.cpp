@@ -2,6 +2,9 @@
 
 #include "nsGfxCIID.h"
 #include "nsIGenericFactory.h"
+#include "nsIFltkPaintTarget.h"
+#include "nsBlender.h"
+#include "gfxImageFrame.h"
 #include "nsIScreenManager.h"
 
 #include <FL/Fl.H>
@@ -82,7 +85,31 @@ private:
 NS_IMPL_ISUPPORTS1(nsFltkScreenManager, nsIScreenManager)
 NS_GENERIC_FACTORY_CONSTRUCTOR(nsFltkScreenManager)
 
+NS_IMETHODIMP CreateFltkDeviceContext(nsISupports*, REFNSIID, void**);
+NS_IMETHODIMP CreateFltkDrawingSurface(nsISupports*, REFNSIID, void**);
+NS_IMETHODIMP CreateFltkRenderingContext(nsISupports*, REFNSIID, void**);
+NS_IMETHODIMP CreateFltkRegion(nsISupports*, REFNSIID, void**);
+NS_IMETHODIMP CreateFltkFontMetrics(nsISupports*, REFNSIID, void**);
+
+NS_IMETHODIMP CreateFltkImage(nsISupports*, REFNSIID, void**);
+
+NS_GENERIC_FACTORY_CONSTRUCTOR(nsBlender)
+NS_GENERIC_FACTORY_CONSTRUCTOR(gfxImageFrame)
+
 static const nsModuleComponentInfo kComponents[] = {
+  { "FLTK Image", NS_IMAGE_CID, "@mozilla.org/gfx/image;1", CreateFltkImage },
+  { "FLTK Image Frame", GFX_IMAGEFRAME_CID, "@mozilla.org/gfx/image/frame;2", gfxImageFrameConstructor },
+  { "FLTK Blender", NS_BLENDER_CID, "@mozilla.org/gfx/blender;1", nsBlenderConstructor },
+  { "FLTK Drawing Surface", NS_FLTKDRAWINGSURFACE_CID,
+    "@mozilla.org/gfx/drawingsurface/fltk;1", CreateFltkDrawingSurface },
+  { "FLTK Device Context", NS_DEVICE_CONTEXT_CID,
+    "@mozilla.org/gfx/devicecontext;1", CreateFltkDeviceContext },
+  { "FLTK Rendering Context", NS_RENDERING_CONTEXT_CID,
+    "@mozilla.org/gfx/renderingcontext;1", CreateFltkRenderingContext },
+  { "FLTK Region", NS_REGION_CID,
+    "@mozilla.org/gfx/region/fltk;1", CreateFltkRegion },
+  { "FLTK Font Metrics", NS_FONT_METRICS_CID,
+    "@mozilla.org/gfx/fontmetrics;1", CreateFltkFontMetrics },
   { "FLTK Screen Manager", NS_SCREENMANAGER_CID,
     "@mozilla.org/gfx/screenmanager;1", nsFltkScreenManagerConstructor }
 };

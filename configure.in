@@ -6805,7 +6805,7 @@ AC_SUBST(MOZ_LIBART_LIBS)
 dnl ========================================================
 dnl Check for cairo
 dnl ========================================================
-if test "$MOZ_SVG_RENDERER_CAIRO" -o "$MOZ_ENABLE_CANVAS" -o "$MOZ_ENABLE_CAIRO_GFX" ; then
+if test "$MOZ_SVG_RENDERER_CAIRO" -o "$MOZ_ENABLE_CANVAS" -o "$MOZ_ENABLE_CAIRO_GFX" -o "$MOZ_ENABLE_FLTK"; then
    MOZ_CAIRO_CFLAGS='-I$(DIST)/include/cairo'
 
    MOZ_TREE_CAIRO=1
