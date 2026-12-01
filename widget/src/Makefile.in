@@ -54,6 +54,9 @@ PACKAGE_VARS += \
 	$(NULL)
 
 DIRS		= xpwidgets support
+ifdef MOZ_ENABLE_FLTK
+DIRS += fltk
+endif
 
 ifneq (,$(filter beos os2 mac cocoa,$(MOZ_WIDGET_TOOLKIT)))
 DIRS		+= $(MOZ_WIDGET_TOOLKIT)

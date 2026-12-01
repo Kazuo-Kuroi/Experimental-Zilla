@@ -567,6 +567,7 @@ widget/src/photon/Makefile
 widget/src/mac/Makefile
 widget/src/cocoa/Makefile
 widget/src/xlib/Makefile
+widget/src/fltk/Makefile
 widget/src/os2/Makefile
 widget/src/windows/Makefile
 widget/src/xlibxtbin/Makefile
