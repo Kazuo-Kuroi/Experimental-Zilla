@@ -17,7 +17,7 @@ GRE_MODULE = 1
 PACKAGE_FILE = widget_fltk.pkg
 
 REQUIRES = xpcom string gfx dom widget necko locale js
-CPPSRCS = nsFltkAppShell.cpp nsFltkClipboard.cpp nsFltkLookAndFeel.cpp nsFltkWidget.cpp
+CPPSRCS = nsFltkAppShell.cpp nsFltkClipboard.cpp nsFltkDragService.cpp nsFltkLookAndFeel.cpp nsFltkWidget.cpp
 LOCAL_INCLUDES = -I$(srcdir)/../xpwidgets
 SHARED_LIBRARY_LIBS = $(DIST)/lib/libxpwidgets_s.a
 

@@ -25,6 +25,8 @@
 nsresult EnsureFltkUIThread();
 NS_IMETHODIMP CreateFltkAppShell(nsISupports*, REFNSIID, void**);
 NS_IMETHODIMP CreateFltkClipboard(nsISupports*, REFNSIID, void**);
+NS_IMETHODIMP CreateFltkDragService(nsISupports*, REFNSIID, void**);
+int HandleFltkDropEvent(nsIWidget*, Fl_Window*, int);
 NS_IMETHODIMP CreateFltkLookAndFeel(nsISupports*, REFNSIID, void**);
 
 namespace {
@@ -90,7 +92,7 @@ public:
 
 NS_IMPL_ISUPPORTS1(nsFltkToolkit, nsIToolkit)
 
-class nsFltkWidget : public nsBaseWidget, public nsIFltkPaintTarget
+class nsFltkWidget : public nsBaseWidget, public nsIFltkPaintTarget, public nsSupportsWeakReference
 {
 public:
   nsFltkWidget()
@@ -204,7 +206,8 @@ private:
   PRInt32 mPreferredHeight;
 };
 
-NS_IMPL_ISUPPORTS_INHERITED1(nsFltkWidget, nsBaseWidget, nsIFltkPaintTarget)
+NS_IMPL_ISUPPORTS_INHERITED2(nsFltkWidget, nsBaseWidget, nsIFltkPaintTarget,
+                             nsISupportsWeakReference)
 
 std::list<NativeWindow*> NativeWindow::sWindows;
 NativeWindow* NativeWindow::sMouseCapture = nsnull;
@@ -821,6 +824,12 @@ nsFltkWidget::HandleInput(int aEvent)
   PRUint32 message;
 
   switch (aEvent) {
+    case FL_DND_ENTER:
+    case FL_DND_DRAG:
+    case FL_DND_LEAVE:
+    case FL_DND_RELEASE:
+    case FL_PASTE:
+      return HandleFltkDropEvent(this, mWindow, aEvent);
     case FL_FOCUS:
       DispatchSimpleEvent(NS_GOTFOCUS);
       if (mWindow && mWindowType != eWindowType_child)
@@ -908,6 +917,7 @@ NS_GENERIC_FACTORY_CONSTRUCTOR(nsTransferable)
 
 const nsModuleComponentInfo kComponents[] = {
   { "FLTK Clipboard", NS_CLIPBOARD_CID, "@mozilla.org/widget/clipboard;1", CreateFltkClipboard },
+  { "FLTK Drag Service", NS_DRAGSERVICE_CID, "@mozilla.org/widget/dragservice;1", CreateFltkDragService },
   { "Clipboard Helper", NS_CLIPBOARDHELPER_CID, "@mozilla.org/widget/clipboardhelper;1", nsClipboardHelperConstructor },
   { "HTML Format Converter", NS_HTMLFORMATCONVERTER_CID, "@mozilla.org/widget/htmlformatconverter;1", nsHTMLFormatConverterConstructor },
   { "Transferable", NS_TRANSFERABLE_CID, "@mozilla.org/widget/transferable;1", nsTransferableConstructor },
