@@ -169,6 +169,7 @@ gfx/src/photon/Makefile
 gfx/src/mac/Makefile
 gfx/src/qt/Makefile
 gfx/src/xlib/Makefile
+gfx/src/fltk/Makefile
 gfx/src/os2/Makefile
 gfx/src/xlibrgb/Makefile
 gfx/src/windows/Makefile

@@ -63,6 +63,10 @@ REQUIRES	= xpcom \
 
 DIRS        = shared
 
+ifdef MOZ_ENABLE_FLTK
+DIRS        += fltk
+endif
+
 ifdef MOZ_ENABLE_FREETYPE2
 DIRS        += freetype
 endif

@@ -3946,7 +3946,7 @@ MOZ_ARG_HEADER(Toolkit Options)
     dnl ========================================================
 	MOZ_ARG_ENABLE_STRING(default-toolkit,
 	[  --enable-default-toolkit=TK
-                          Select default toolkit
+                          Select default toolkit (fltk is experimental)
                           Platform specific defaults:
                             BeOS - beos
                             Mac OS X - mac (carbon)
@@ -3961,6 +3961,7 @@ MOZ_ARG_HEADER(Toolkit Options)
         -o "$_DEFAULT_TOOLKIT" = "qt" \
         -o "$_DEFAULT_TOOLKIT" = "gtk2" \
         -o "$_DEFAULT_TOOLKIT" = "xlib" \
+        -o "$_DEFAULT_TOOLKIT" = "fltk" \
         -o "$_DEFAULT_TOOLKIT" = "os2" \
         -o "$_DEFAULT_TOOLKIT" = "beos" \
         -o "$_DEFAULT_TOOLKIT" = "photon" \
@@ -3975,7 +3976,7 @@ MOZ_ARG_HEADER(Toolkit Options)
         MOZ_WIDGET_TOOLKIT=`echo "$_DEFAULT_TOOLKIT" | sed -e "s/,.*$//"`
     else
         if test "$no_x" != "yes"; then
-            AC_MSG_ERROR([Toolkit must be xlib, gtk, gtk2 or qt.])
+            AC_MSG_ERROR([Toolkit must be xlib, gtk, gtk2, qt or fltk.])
         else
             AC_MSG_ERROR([Toolkit must be $_PLATFORM_DEFAULT_TOOLKIT.])
         fi
@@ -4018,6 +4019,20 @@ xlib)
 	TK_CFLAGS='$(MOZ_XLIB_CFLAGS)'
 	TK_LIBS='$(MOZ_XLIB_LDFLAGS)'
 	AC_DEFINE(MOZ_WIDGET_XLIB)
+    ;;
+
+fltk)
+    case "$target" in
+      *-linux*) ;;
+      *) AC_MSG_ERROR([The experimental FLTK toolkit requires Linux with X11.]) ;;
+    esac
+    if test "$no_x" = yes; then
+        AC_MSG_ERROR([The experimental FLTK toolkit requires Linux with X11.])
+    fi
+    MOZ_ENABLE_FLTK=1
+    AC_DEFINE(MOZ_WIDGET_FLTK)
+    TK_CFLAGS='$(MOZ_FLTK_CFLAGS)'
+    TK_LIBS='$(MOZ_FLTK_LIBS)'
     ;;
 
 qt)
@@ -4095,6 +4110,43 @@ then
     MOZ_XLIB_CFLAGS="$X_CFLAGS"
     MOZ_XLIB_LDFLAGS="$XLDFLAGS"
     MOZ_XLIB_LDFLAGS="$MOZ_XLIB_LDFLAGS $XEXT_LIBS $X11_LIBS"
+fi
+
+if test "$MOZ_ENABLE_FLTK"; then
+    FLTK_CONFIG=${FLTK_CONFIG:-fltk-config}
+    _fltk_version=`"$FLTK_CONFIG" --version 2>/dev/null` ||
+        AC_MSG_ERROR([FLTK 1.3 development files are required. Install fltk-config or set FLTK_CONFIG to its path.])
+    case "$_fltk_version" in
+      1.3.*) ;;
+      *) AC_MSG_ERROR([FLTK 1.3 is required. Check the version reported by FLTK_CONFIG.]) ;;
+    esac
+    MOZ_FLTK_CFLAGS=`"$FLTK_CONFIG" --cxxflags` ||
+        AC_MSG_ERROR([FLTK_CONFIG could not report C++ flags.])
+    MOZ_FLTK_LIBS=`"$FLTK_CONFIG" --ldflags` ||
+        AC_MSG_ERROR([FLTK_CONFIG could not report linker flags.])
+    MOZ_FLTK_CFLAGS="$MOZ_FLTK_CFLAGS $X_CFLAGS"
+    MOZ_FLTK_LIBS="$MOZ_FLTK_LIBS $XLDFLAGS $X11_LIBS"
+
+    _SAVE_CXXFLAGS="$CXXFLAGS"
+    _SAVE_LIBS="$LIBS"
+    CXXFLAGS="$CXXFLAGS $MOZ_FLTK_CFLAGS"
+    LIBS="$MOZ_FLTK_LIBS $LIBS"
+    AC_LANG_SAVE
+    AC_LANG_CPLUSPLUS
+    AC_MSG_CHECKING([whether FLTK 1.3 screen APIs compile and link])
+    AC_TRY_LINK([#include <FL/Fl.H>
+#include <FL/x.H>
+#if FL_MAJOR_VERSION != 1 || FL_MINOR_VERSION != 3
+#error FLTK 1.3 headers are required
+#endif], [int x, y, width, height;
+Fl::screen_work_area(x, y, width, height, 0);
+return Fl::screen_num(x, y, width, height) + fl_visual->depth;],
+        [AC_MSG_RESULT(yes)],
+        [AC_MSG_RESULT(no)
+         AC_MSG_ERROR([Could not compile and link FLTK 1.3 screen APIs. Check FLTK_CONFIG, FLTK and X11 development files, and config.log.])])
+    AC_LANG_RESTORE
+    CXXFLAGS="$_SAVE_CXXFLAGS"
+    LIBS="$_SAVE_LIBS"
 fi
 
 if test "$MOZ_ENABLE_QT"
@@ -4175,6 +4227,9 @@ AC_SUBST(TK_LIBS)
 
 AC_SUBST(MOZ_ENABLE_GTK)
 AC_SUBST(MOZ_ENABLE_XLIB)
+AC_SUBST(MOZ_ENABLE_FLTK)
+AC_SUBST(MOZ_FLTK_CFLAGS)
+AC_SUBST(MOZ_FLTK_LIBS)
 AC_SUBST(MOZ_ENABLE_GTK2)
 AC_SUBST(MOZ_ENABLE_QT)
 AC_SUBST(MOZ_ENABLE_PHOTON)
@@ -4195,6 +4250,7 @@ AC_SUBST(MOC)
 if test "$MOZ_ENABLE_GTK" \
 || test "$MOZ_ENABLE_QT" \
 || test "$MOZ_ENABLE_XLIB" \
+|| test "$MOZ_ENABLE_FLTK" \
 || test "$MOZ_ENABLE_GTK2"
 then
     AC_DEFINE(MOZ_X11)
@@ -6506,6 +6562,11 @@ MOZ_ARG_ENABLE_BOOL(libxul,
 [  --enable-libxul         Enable building of libxul],
     MOZ_ENABLE_LIBXUL=1,
     MOZ_ENABLE_LIBXUL=)
+
+if test "$MOZ_ENABLE_FLTK" &&
+   test -n "$BUILD_STATIC_LIBS$MOZ_ENABLE_LIBXUL"; then
+    AC_MSG_ERROR([The experimental FLTK toolkit requires a shared component build without libxul.])
+fi
 
 if test -n "$MOZ_ENABLE_LIBXUL" -a -n "$BUILD_STATIC_LIBS"; then
 	AC_MSG_ERROR([--enable-libxul is not compatible with --enable-static])
