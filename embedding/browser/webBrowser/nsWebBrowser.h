@@ -77,12 +77,18 @@ class nsIContentViewerFile;
 class nsWebBrowserInitInfo
 {
 public:
+   nsWebBrowserInitInfo()
+      : x(0), y(0), cx(0), cy(0), visible(PR_FALSE), useGlobalHistory(PR_TRUE)
+   {
+   }
+
    //nsIBaseWindow Stuff
    PRInt32                 x;
    PRInt32                 y;
    PRInt32                 cx;
    PRInt32                 cy;
    PRBool                  visible;
+   PRBool                  useGlobalHistory;
    nsCOMPtr<nsISHistory>   sessionHistory;
    nsString                name;
 };

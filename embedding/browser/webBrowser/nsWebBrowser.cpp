@@ -781,9 +781,12 @@ NS_IMETHODIMP nsWebBrowser::SetProperty(PRUint32 aId, PRUint32 aValue)
         break;
     case nsIWebBrowserSetup::SETUP_USE_GLOBAL_HISTORY:
         {
-           NS_ENSURE_STATE(mDocShell);
+           NS_ENSURE_STATE(mDocShell || mInitInfo);
            NS_ENSURE_TRUE((aValue == PR_TRUE || aValue == PR_FALSE), NS_ERROR_INVALID_ARG);
-           rv = EnableGlobalHistory(aValue);
+           if (mDocShell)
+             rv = EnableGlobalHistory(aValue);
+           else
+             mInitInfo->useGlobalHistory = aValue;
         }
         break;
     case nsIWebBrowserSetup::SETUP_FOCUS_DOC_BEFORE_CONTENT:
@@ -1211,7 +1214,7 @@ NS_IMETHODIMP nsWebBrowser::Create()
    mDocShellAsNav->SetSessionHistory(mInitInfo->sessionHistory);
    
    // Hook up global history. Do not fail if we can't - just assert.
-   nsresult rv = EnableGlobalHistory(PR_TRUE);
+   nsresult rv = EnableGlobalHistory(mInitInfo->useGlobalHistory);
    NS_ASSERTION(NS_SUCCEEDED(rv), "EnableGlobalHistory() failed");
 
    NS_ENSURE_SUCCESS(mDocShellAsWin->Create(), NS_ERROR_FAILURE);

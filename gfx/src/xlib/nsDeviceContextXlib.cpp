@@ -177,14 +177,17 @@ nsDeviceContextXlib::CommonInit(void)
       PRInt32 intVal = 96;
       res = prefs->GetIntPref("layout.css.dpi", &intVal);
       if (NS_SUCCEEDED(res)) {
-        if (intVal) {
+        if (intVal > 0) {
           dpi = intVal;
-        }
-        else {
-          // Compute dpi of display
-          float screenWidth = float(XWidthOfScreen(mScreen));
-          float screenWidthIn = float(XWidthMMOfScreen(mScreen)) / 25.4f;
-          dpi = nscoord(screenWidth / screenWidthIn);
+        } else {
+          // Zero uses the display DPI. A negative preference uses at least 96.
+          int screenWidthMM = XWidthMMOfScreen(mScreen);
+          if (screenWidthMM > 0) {
+            nscoord displayDpi =
+              nscoord(float(XWidthOfScreen(mScreen)) * 25.4f / screenWidthMM);
+            if (displayDpi > 0 && (intVal == 0 || displayDpi > dpi))
+              dpi = displayDpi;
+          }
         }
       }
     }

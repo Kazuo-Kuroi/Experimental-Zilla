@@ -40,13 +40,14 @@
 #define nsAppShell_h__
 
 #include "nsIAppShell.h"
+#include "nsIXlibAppShell.h"
 #include "nsIEventQueueService.h"
 #include "nsWidget.h"
 #include "prtime.h"
 #include "xlibrgb.h"
 #include <X11/Intrinsic.h>
 
-class nsAppShell : public nsIAppShell
+class nsAppShell : public nsIAppShell, public nsIXlibAppShell
 {
 public:
   nsAppShell(); 
@@ -65,6 +66,7 @@ public:
   NS_IMETHOD            DispatchNativeEvent(PRBool aRealEvent, void *aEvent);
   
   NS_IMETHOD            Exit();
+  NS_IMETHOD            PumpEvents();
   virtual void *        GetNativeData(PRUint32 aDataType);
   static void           DispatchXEvent(XEvent *event);
   /* |xxlib_find_handle(XXLIBRGB_DEFAULT_HANDLE)| would be the official 

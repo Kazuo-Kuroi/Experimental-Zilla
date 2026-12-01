@@ -152,7 +152,7 @@ nsAppShell::nsAppShell()
   mEventQueue = nsnull;
 }
 
-NS_IMPL_ISUPPORTS1(nsAppShell, nsIAppShell)
+NS_IMPL_ISUPPORTS2(nsAppShell, nsIAppShell, nsIXlibAppShell)
 
 PR_BEGIN_EXTERN_C
 static 
@@ -482,6 +482,42 @@ nsresult nsAppShell::DispatchNativeEvent(PRBool aRealEvent, void *aEvent)
     nsWindow::UpdateIdle(nsnull);
   }
     
+  return NS_OK;
+}
+
+// Allow a native X11 host to drive Gecko without entering Xt's blocking loop.
+NS_IMETHODIMP nsAppShell::PumpEvents()
+{
+  NS_ENSURE_STATE(mAppContext && mEventQueue);
+
+  // Bound each pass so a busy page cannot starve the host's event loop.
+  for (unsigned int i = 0; i < 32; ++i) {
+    XtInputMask pending = XtAppPending(mAppContext);
+    if (!pending)
+      break;
+
+    XtInputMask nonX = pending & ~XtIMXEvent;
+    if (nonX)
+      XtAppProcessEvent(mAppContext, nonX);
+
+    if ((pending & XtIMXEvent) && XPending(mDisplay)) {
+      XEvent event;
+      XNextEvent(mDisplay, &event);
+      if (XtDispatchEvent(&event) == False) {
+        // The host owns the top-level window. Give keyboard input to Gecko
+        // when the user clicks its embedded content rather than the toolbar.
+        if (event.type == ButtonPress && event.xbutton.button <= Button3 &&
+            nsWidget::GetWidgetForWindow(event.xbutton.window)) {
+          XSetInputFocus(mDisplay, event.xbutton.window, RevertToParent,
+                         event.xbutton.time);
+        }
+        DispatchXEvent(&event);
+      }
+    }
+  }
+
+  nsWindow::UpdateIdle(nsnull);
+  XFlush(mDisplay);
   return NS_OK;
 }
 

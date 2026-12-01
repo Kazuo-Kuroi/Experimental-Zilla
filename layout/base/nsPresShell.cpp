@@ -6574,7 +6574,8 @@ PresShell::HandleEventInternal(nsEvent* aEvent, nsIView *aView,
             nsIView* frameView;
             nsPoint pt;
             mCurrentEventFrame->GetOffsetFromView(pt, &frameView);
-            offset = frameView->GetOffsetTo(rootView) - offsetOfaView;
+            if (frameView)
+              offset = frameView->GetOffsetTo(rootView) - offsetOfaView;
           }
   
           // Transform aEvent->point from aView's coordinate system to

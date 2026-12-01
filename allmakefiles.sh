@@ -910,6 +910,7 @@ extensions/metrics/test/Makefile
 MAKEFILES_phoenix="
 browser/Makefile
 browser/app/Makefile
+browser/fltk/Makefile
 browser/app/profile/extensions/Makefile
 browser/base/Makefile
 browser/components/Makefile
