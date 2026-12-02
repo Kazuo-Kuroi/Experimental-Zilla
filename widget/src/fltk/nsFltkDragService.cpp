@@ -35,7 +35,7 @@ public:
 class nsFltkDragService : public nsBaseDragService, public nsIFltkDrop
 {
 public:
-  nsFltkDragService() : mPending(false), mURIList(false), mOutgoing(false), mGeneration(0) {}
+  nsFltkDragService() : mPending(false), mOutgoing(false), mGeneration(0) {}
   virtual ~nsFltkDragService() { Fl::remove_timeout(Expire, this); }
 
   NS_DECL_ISUPPORTS_INHERITED
@@ -55,9 +55,13 @@ private:
 
   nsWeakPtr mTarget;
   nsPoint mPoint;
-  nsTArray<nsCString> mItems;
+  struct Item
+  {
+    nsCString text;
+    bool isURL;
+  };
+  nsTArray<Item> mItems;
   bool mPending;
-  bool mURIList;
   bool mOutgoing;
   PRUint32 mGeneration;
 };
@@ -66,7 +70,7 @@ NS_IMPL_ISUPPORTS_INHERITED1(nsFltkDragService, nsBaseDragService, nsIFltkDrop)
 NS_GENERIC_FACTORY_CONSTRUCTOR(nsFltkDragService)
 
 bool
-ReadDragText(nsITransferable* aTransferable, nsString& aText)
+ReadDragText(nsITransferable* aTransferable, nsString& aText, bool& aIsURL)
 {
   const char* const flavors[] = { kURLDataMime, kURLMime, kUnicodeMime };
   for (PRUint32 i = 0; i < sizeof(flavors) / sizeof(flavors[0]); ++i) {
@@ -82,8 +86,10 @@ ReadDragText(nsITransferable* aTransferable, nsString& aText)
       if (newline >= 0)
         aText.Truncate(newline);
     }
-    if (!aText.IsEmpty())
+    if (!aText.IsEmpty()) {
+      aIsURL = !strcmp(flavors[i], kURLDataMime) || !strcmp(flavors[i], kURLMime);
       return true;
+    }
   }
   return false;
 }
@@ -99,11 +105,17 @@ nsFltkDragService::InvokeDragSession(nsIDOMNode* aNode, nsISupportsArray* aTrans
   PRUint32 count = 0;
   aTransferables->Count(&count);
   nsAutoString text;
+  nsTArray<Item> items;
   for (PRUint32 i = 0; i < count; ++i) {
     nsCOMPtr<nsISupports> item = dont_AddRef(aTransferables->ElementAt(i));
     nsCOMPtr<nsITransferable> transferable = do_QueryInterface(item);
     nsAutoString value;
-    if (transferable && ReadDragText(transferable, value)) {
+    bool isURL;
+    if (transferable && ReadDragText(transferable, value, isURL)) {
+      Item* entry = items.AppendElement();
+      NS_ENSURE_TRUE(entry, NS_ERROR_OUT_OF_MEMORY);
+      CopyUTF16toUTF8(value, entry->text);
+      entry->isURL = isURL;
       if (!text.IsEmpty())
         text.Append(PRUnichar('\n'));
       text.Append(value);
@@ -123,6 +135,10 @@ nsFltkDragService::InvokeDragSession(nsIDOMNode* aNode, nsISupportsArray* aTrans
   // FLTK 1.3 reads the outgoing text from the PRIMARY buffer. Publish it
   // through Gecko's clipboard service so its native ownership cache stays
   // in sync. CLIPBOARD is independent.
+  if (!mItems.AppendElements(items)) {
+    EndDragSession();
+    return NS_ERROR_OUT_OF_MEMORY;
+  }
   mOutgoing = true;
   mDragAction = DRAGDROP_ACTION_COPY;
   rv = clipboard->CopyStringToClipboard(text, nsIClipboard::kSelectionClipboard);
@@ -130,7 +146,7 @@ nsFltkDragService::InvokeDragSession(nsIDOMNode* aNode, nsISupportsArray* aTrans
     Fl::dnd();
   mOutgoing = false;
   if (mDoingDrag)
-    EndDragSession();
+    Leave();
   return rv;
 }
 
@@ -140,7 +156,6 @@ nsFltkDragService::EndDragSession()
   Fl::remove_timeout(Expire, this);
   mTarget = nsnull;
   mPending = false;
-  mURIList = false;
   mItems.Clear();
   ++mGeneration;
   return nsBaseDragService::EndDragSession();
@@ -159,8 +174,11 @@ nsFltkDragService::IsDataFlavorSupported(const char* aFlavor, PRBool* aSupported
 {
   NS_ENSURE_ARG_POINTER(aFlavor);
   NS_ENSURE_ARG_POINTER(aSupported);
-  *aSupported = mDoingDrag && (!strcmp(aFlavor, kUnicodeMime) ||
-                              (mURIList && !strcmp(aFlavor, kURLDataMime)));
+  *aSupported = mDoingDrag && !strcmp(aFlavor, kUnicodeMime);
+  if (mDoingDrag && !strcmp(aFlavor, kURLDataMime)) {
+    for (PRUint32 i = 0; i < mItems.Length() && !*aSupported; ++i)
+      *aSupported = mItems[i].isURL;
+  }
   return NS_OK;
 }
 
@@ -180,10 +198,11 @@ nsFltkDragService::GetData(nsITransferable* aTransferable, PRUint32 aIndex)
     nsCAutoString name;
     PRBool supported = PR_FALSE;
     if (!flavor || NS_FAILED(flavor->GetData(name)) ||
-        NS_FAILED(IsDataFlavorSupported(name.get(), &supported)) || !supported)
+        NS_FAILED(IsDataFlavorSupported(name.get(), &supported)) || !supported ||
+        (name.EqualsLiteral(kURLDataMime) && !mItems[aIndex].isURL))
       continue;
 
-    NS_ConvertUTF8toUTF16 text(mItems[aIndex]);
+    NS_ConvertUTF8toUTF16 text(mItems[aIndex].text);
     nsCOMPtr<nsISupportsString> value = do_CreateInstance("@mozilla.org/supports-string;1", &rv);
     NS_ENSURE_SUCCESS(rv, rv);
     rv = value->SetData(text);
@@ -196,9 +215,14 @@ nsFltkDragService::GetData(nsITransferable* aTransferable, PRUint32 aIndex)
 bool
 nsFltkDragService::Decode(const char* aData, PRUint32 aLength, bool aURIs)
 {
-  mURIList = aURIs;
-  if (!aURIs)
-    return mItems.AppendElement(nsDependentCSubstring(aData, aData + aLength)) != nsnull;
+  if (!aURIs) {
+    Item* entry = mItems.AppendElement();
+    if (!entry)
+      return false;
+    entry->text.Assign(aData, aLength);
+    entry->isURL = false;
+    return true;
+  }
 
   // text/uri-list uses CRLF and allows comments on lines starting with '#'.
   const char* end = aData + aLength;
@@ -208,9 +232,13 @@ nsFltkDragService::Decode(const char* aData, PRUint32 aLength, bool aURIs)
     const char* lineEnd = newline ? newline : end;
     if (lineEnd > aData && lineEnd[-1] == '\r')
       --lineEnd;
-    if (lineEnd > aData && *aData != '#' &&
-        !mItems.AppendElement(nsDependentCSubstring(aData, lineEnd)))
-      return false;
+    if (lineEnd > aData && *aData != '#') {
+      Item* entry = mItems.AppendElement();
+      if (!entry)
+        return false;
+      entry->text.Assign(aData, static_cast<PRUint32>(lineEnd - aData));
+      entry->isURL = true;
+    }
     aData = next;
   }
   return !mItems.IsEmpty();
@@ -234,10 +262,10 @@ nsFltkDragService::Leave()
 {
   nsCOMPtr<nsIWidget> target = do_QueryReferent(mTarget);
   mTarget = nsnull;
-  const PRUint32 generation = mGeneration;
+  const PRUint32 generation = ++mGeneration;
   if (target && target->GetNativeData(NS_NATIVE_WIDGET))
     Notify(target, NS_DRAGDROP_EXIT);
-  if (mGeneration == generation)
+  if (mGeneration == generation && !mOutgoing)
     EndDragSession();
 }
 
@@ -252,7 +280,7 @@ nsFltkDragService::Expire(void* aData)
 int
 nsFltkDragService::Handle(nsIWidget* aWidget, Fl_Window* aWindow, int aEvent)
 {
-  if (mOutgoing)
+  if (mOutgoing && !mDoingDrag)
     return 0;
   nsCOMPtr<nsIWidget> target = do_QueryReferent(mTarget);
   if (aEvent == FL_DND_ENTER) {
@@ -268,7 +296,8 @@ nsFltkDragService::Handle(nsIWidget* aWidget, Fl_Window* aWindow, int aEvent)
   if (aEvent == FL_DND_DRAG && target != aWidget) {
     if (mDoingDrag)
       Leave();
-    if (NS_FAILED(StartDragSession()))
+    if (!aWidget->GetNativeData(NS_NATIVE_WIDGET) ||
+        (mOutgoing ? !mDoingDrag : NS_FAILED(StartDragSession())))
       return 0;
     mTarget = do_GetWeakReference(aWidget);
     mDragAction = DRAGDROP_ACTION_COPY;
@@ -277,6 +306,8 @@ nsFltkDragService::Handle(nsIWidget* aWidget, Fl_Window* aWindow, int aEvent)
   }
 
   if (aEvent == FL_PASTE) {
+    if (mOutgoing)
+      return 0; // Local drops already used the Gecko transfer data on release.
     // The native drop is delivered asynchronously as an XdndSelection reply.
     // A normal clipboard paste must never be mistaken for a drop.
     const XEvent* native = fl_xevent;
@@ -312,10 +343,22 @@ nsFltkDragService::Handle(nsIWidget* aWidget, Fl_Window* aWindow, int aEvent)
   Notify(aWidget, NS_DRAGDROP_OVER);
   if (generation != mGeneration)
     return 0;
+  if (!aWidget->GetNativeData(NS_NATIVE_WIDGET)) {
+    Leave();
+    return 0;
+  }
   if (aEvent == FL_DND_RELEASE) {
     if (!mCanDrop) {
       Leave();
       return 0;
+    }
+    if (mOutgoing) {
+      // FLTK dispatches local drops synchronously. Keep the source document
+      // and drag data available to Gecko throughout its drop callback.
+      mTarget = nsnull;
+      ++mGeneration;
+      Notify(aWidget, NS_DRAGDROP_DROP);
+      return 1;
     }
     mPending = true;
     Fl::add_timeout(1.0, Expire, this);
