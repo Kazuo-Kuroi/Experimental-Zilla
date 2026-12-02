@@ -110,6 +110,12 @@ Linux backend passes the release gates.
   repeated open/close cycles. Track legacy plug-in support separately
   because its native-window contract can introduce an Xt dependency.
 
+A crypto-enabled FLTK runtime negotiated TLS 1.3 with a loopback server and
+rendered both HTML and its PNG subresource. The test CA was trusted only in
+the disposable profile. A separate profile without that CA showed the
+certificate warning and sent no HTTP request after cancellation. The build
+used bundled NSS and a system NSPR with `PR_GetEnvSecure`.
+
 ### Platform services
 
 | Service | Gecko entry point | Implementation | Verification |
@@ -121,8 +127,8 @@ Linux backend passes the release gates.
 | Look and feel | `@mozilla.org/widget/lookandfeel;1` | FLTK system colors and shared Gecko preferences | Browser and XUL control smoke tests passed. |
 | File picker | `@mozilla.org/filepicker;1` | Gecko's built-in XUL picker on FLTK windows | Open, cancel, and Save As passed in the stock browser. Folder and multiple-file selection remain unverified. |
 | IME and composition | `NS_COMPOSITION_*`, `NS_TEXT_TEXT`, and `nsIKBStateControl` | FLTK X11 commits and composition cancellation | Compose, dead keys, multi-character commits, and cancellation on editor focus change passed under Xvfb. Inline preedit and desktop IME integration remain open. |
-| Printing | `nsIDeviceContext::GetDeviceContextFor` | FLTK device context returns unsupported | Printing and print-to-file remain open. |
-| Accessibility | `@mozilla.org/accessibilityService;1` | Gecko accessibility service | FLTK platform integration remains open. |
+| Printing | `nsIDeviceContext::GetDeviceContextFor` and `nsIPrintingPromptService` | Gecko PostScript backend and shared Unix XUL print dialog | Print dialog open and cancel passed. Ghostscript verified text and PNG pixels from the stock browser’s PostScript file. Physical printer testing is outside the current verification scope. |
+| Accessibility | `@mozilla.org/accessibilityService;1` | Gecko accessibility service | Verified HTML and XUL control names and roles, the HTML input value and focus, and a XUL button action under Xvfb. Desktop AT-SPI exposure remains open. |
 
 ## 5. Stabilize and qualify the backend
 

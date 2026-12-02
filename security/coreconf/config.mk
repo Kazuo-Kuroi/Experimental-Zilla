@@ -68,7 +68,13 @@ TARGET_OSES = FreeBSD BSD_OS NetBSD OpenUNIX OS2 QNX Darwin BeOS OpenBSD \
 ifeq (,$(filter-out $(TARGET_OSES),$(OS_TARGET)))
 include $(CORE_DEPTH)/coreconf/$(OS_TARGET).mk
 else
-include $(CORE_DEPTH)/coreconf/$(OS_TARGET)$(OS_RELEASE).mk
+OS_CONFIG_FILE = $(CORE_DEPTH)/coreconf/$(OS_TARGET)$(OS_RELEASE).mk
+ifeq ($(OS_TARGET),Linux)
+ifeq (,$(wildcard $(OS_CONFIG_FILE)))
+OS_CONFIG_FILE = $(CORE_DEPTH)/coreconf/Linux.mk
+endif
+endif
+include $(OS_CONFIG_FILE)
 endif
 
 #######################################################################

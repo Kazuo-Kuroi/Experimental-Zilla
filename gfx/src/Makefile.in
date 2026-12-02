@@ -63,16 +63,16 @@ REQUIRES	= xpcom \
 
 DIRS        = shared
 
-ifdef MOZ_ENABLE_FLTK
-DIRS        += fltk
-endif
-
 ifdef MOZ_ENABLE_FREETYPE2
 DIRS        += freetype
 endif
 
 ifdef MOZ_ENABLE_POSTSCRIPT
 DIRS        += psshared ps
+endif
+
+ifdef MOZ_ENABLE_FLTK
+DIRS        += fltk
 endif
 
 ifeq ($(MOZ_GFX_TOOLKIT),cocoa)

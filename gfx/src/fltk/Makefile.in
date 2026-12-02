@@ -23,6 +23,15 @@ CPPSRCS = nsFltkScreenManager.cpp nsFltkDrawingSurface.cpp \
 LOCAL_INCLUDES = -I$(srcdir)/.. -I$(srcdir)/../shared
 SHARED_LIBRARY_LIBS = $(DIST)/lib/libgfxshared_s.a
 
+ifdef MOZ_ENABLE_POSTSCRIPT
+# The Unix print spec and printer enumerator have no Xlib widget dependency.
+VPATH += $(srcdir)/../xlib
+LOCAL_INCLUDES += -I$(srcdir)/../xlib
+CPPSRCS += nsDeviceContextSpecFactoryX.cpp nsDeviceContextSpecXlib.cpp
+DEFINES += -DUSE_POSTSCRIPT
+EXTRA_DSO_LDOPTS += -L$(DIST)/lib -lgfxpsshar
+endif
+
 include $(topsrcdir)/config/rules.mk
 
 CXXFLAGS += $(MOZ_FLTK_CFLAGS) $(MOZ_CAIRO_CFLAGS)

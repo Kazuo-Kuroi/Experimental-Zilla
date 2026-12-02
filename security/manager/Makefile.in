@@ -274,6 +274,17 @@ ifndef SKIP_CHK
 	$(INSTALL) -m 644 $(DIST)/lib/$(FREEBL_CHK) $(DIST)/bin
 endif
 	$(INSTALL) -m 755 $(DIST)/lib/$(FREEBL_LIB) $(DIST)/bin
+ifeq ($(OS_ARCH),Linux)
+# NSS may build a separate private FreeBL library for the Linux loader.
+	@if test -f "$(DIST)/lib/libfreeblpriv3.so"; then \
+	  $(INSTALL) -m 755 $(DIST)/lib/libfreeblpriv3.so $(DIST)/bin; \
+	fi
+ifndef SKIP_CHK
+	@if test -f "$(DIST)/lib/libfreeblpriv3.so"; then \
+	  $(INSTALL) -m 644 $(DIST)/lib/libfreeblpriv3.chk $(DIST)/bin; \
+	fi
+endif
+endif
 endif
 ifdef HAVE_FREEBL_LIBS_32
 ifndef SKIP_CHK
@@ -322,6 +333,17 @@ ifndef SKIP_CHK
 	$(SYSINSTALL) -m 644 $(DIST)/lib/$(FREEBL_CHK) $(DESTDIR)$(mozappdir)
 endif
 	$(SYSINSTALL) -m 755 $(DIST)/lib/$(FREEBL_LIB) $(DESTDIR)$(mozappdir)
+ifeq ($(OS_ARCH),Linux)
+# NSS may build a separate private FreeBL library for the Linux loader.
+	@if test -f "$(DIST)/lib/libfreeblpriv3.so"; then \
+	  $(SYSINSTALL) -m 755 $(DIST)/lib/libfreeblpriv3.so $(DESTDIR)$(mozappdir); \
+	fi
+ifndef SKIP_CHK
+	@if test -f "$(DIST)/lib/libfreeblpriv3.so"; then \
+	  $(SYSINSTALL) -m 644 $(DIST)/lib/libfreeblpriv3.chk $(DESTDIR)$(mozappdir); \
+	fi
+endif
+endif
 endif
 ifdef HAVE_FREEBL_LIBS_32
 ifndef SKIP_CHK

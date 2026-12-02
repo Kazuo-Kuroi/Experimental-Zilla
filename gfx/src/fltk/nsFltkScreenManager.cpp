@@ -1,5 +1,12 @@
 /* SPDX-License-Identifier: MPL-1.1 */
 
+#ifdef USE_POSTSCRIPT
+#include "nsDeviceContextSpecFactoryX.h"
+#include "nsDeviceContextSpecXlib.h"
+#include "nsPrintOptionsImpl.h"
+#include "nsPrintSession.h"
+#endif
+
 #include "nsGfxCIID.h"
 #include "nsIGenericFactory.h"
 #include "nsIFltkPaintTarget.h"
@@ -96,7 +103,27 @@ NS_IMETHODIMP CreateFltkImage(nsISupports*, REFNSIID, void**);
 NS_GENERIC_FACTORY_CONSTRUCTOR(nsBlender)
 NS_GENERIC_FACTORY_CONSTRUCTOR(gfxImageFrame)
 
+#ifdef USE_POSTSCRIPT
+NS_GENERIC_FACTORY_CONSTRUCTOR(nsDeviceContextSpecFactoryXlib)
+NS_GENERIC_FACTORY_CONSTRUCTOR(nsDeviceContextSpecXlib)
+NS_GENERIC_FACTORY_CONSTRUCTOR(nsPrinterEnumeratorXlib)
+NS_GENERIC_FACTORY_CONSTRUCTOR_INIT(nsPrintOptions, Init)
+NS_GENERIC_FACTORY_CONSTRUCTOR_INIT(nsPrintSession, Init)
+#endif
+
 static const nsModuleComponentInfo kComponents[] = {
+#ifdef USE_POSTSCRIPT
+  { "Unix Print Device Context Spec", NS_DEVICE_CONTEXT_SPEC_CID,
+    "@mozilla.org/gfx/devicecontextspec;1", nsDeviceContextSpecXlibConstructor },
+  { "Unix Print Device Context Spec Factory", NS_DEVICE_CONTEXT_SPEC_FACTORY_CID,
+    "@mozilla.org/gfx/devicecontextspecfactory;1", nsDeviceContextSpecFactoryXlibConstructor },
+  { "Unix Printer Enumerator", NS_PRINTER_ENUMERATOR_CID,
+    "@mozilla.org/gfx/printerenumerator;1", nsPrinterEnumeratorXlibConstructor },
+  { "Print Settings Service", NS_PRINTSETTINGSSERVICE_CID,
+    "@mozilla.org/gfx/printsettings-service;1", nsPrintOptionsConstructor },
+  { "Print Session", NS_PRINTSESSION_CID,
+    "@mozilla.org/gfx/printsession;1", nsPrintSessionConstructor },
+#endif
   { "FLTK Image", NS_IMAGE_CID, "@mozilla.org/gfx/image;1", CreateFltkImage },
   { "FLTK Image Frame", GFX_IMAGEFRAME_CID, "@mozilla.org/gfx/image/frame;2", gfxImageFrameConstructor },
   { "FLTK Blender", NS_BLENDER_CID, "@mozilla.org/gfx/blender;1", nsBlenderConstructor },

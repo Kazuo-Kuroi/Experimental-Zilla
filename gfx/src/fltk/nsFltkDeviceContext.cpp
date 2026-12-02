@@ -2,6 +2,11 @@
 
 #include "nsCOMPtr.h"
 #include "nsDeviceContext.h"
+
+#ifdef USE_POSTSCRIPT
+#include "nsGfxPSCID.h"
+#include "nsIDeviceContextPS.h"
+#endif
 #include "nsFont.h"
 #include "nsIFltkPaintTarget.h"
 #include "nsIFontMetrics.h"
@@ -50,11 +55,7 @@ public:
   }
   NS_IMETHOD GetRect(nsRect& aRect) { return ScreenRect(aRect, false); }
   NS_IMETHOD GetClientRect(nsRect& aRect) { return ScreenRect(aRect, true); }
-  NS_IMETHOD GetDeviceContextFor(nsIDeviceContextSpec*, nsIDeviceContext*& aContext)
-  {
-    aContext = nsnull;
-    return NS_ERROR_NOT_IMPLEMENTED;
-  }
+  NS_IMETHOD GetDeviceContextFor(nsIDeviceContextSpec* aSpec, nsIDeviceContext*& aContext);
   NS_IMETHOD BeginDocument(PRUnichar*, PRUnichar*, PRInt32, PRInt32)
   {
     return NS_ERROR_NOT_IMPLEMENTED;
@@ -105,6 +106,27 @@ nsFltkDeviceContext::CreateRenderingContext(nsIRenderingContext*& aContext)
   rv = surface->Init(1, 1, PR_TRUE);
   NS_ENSURE_SUCCESS(rv, rv);
   return DeviceContextImpl::CreateRenderingContext(surface, aContext);
+}
+
+NS_IMETHODIMP
+nsFltkDeviceContext::GetDeviceContextFor(nsIDeviceContextSpec* aSpec,
+                                        nsIDeviceContext*& aContext)
+{
+  aContext = nsnull;
+#ifdef USE_POSTSCRIPT
+  NS_ENSURE_ARG_POINTER(aSpec);
+  static NS_DEFINE_CID(kPostScriptCID, NS_DEVICECONTEXTPS_CID);
+  nsresult rv;
+  nsCOMPtr<nsIDeviceContextPS> printer = do_CreateInstance(kPostScriptCID, &rv);
+  NS_ENSURE_SUCCESS(rv, NS_ERROR_GFX_COULD_NOT_LOAD_PRINT_MODULE);
+  rv = printer->SetSpec(aSpec);
+  NS_ENSURE_SUCCESS(rv, rv);
+  rv = printer->InitDeviceContextPS(nsnull, this);
+  NS_ENSURE_SUCCESS(rv, rv);
+  return CallQueryInterface(printer, &aContext);
+#else
+  return NS_ERROR_NOT_IMPLEMENTED;
+#endif
 }
 
 nsresult
