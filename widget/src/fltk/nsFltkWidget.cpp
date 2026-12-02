@@ -9,6 +9,7 @@
 #include "nsGfxCIID.h"
 #include "nsIDOMKeyEvent.h"
 #include "nsIFltkPaintTarget.h"
+#include "nsIKBStateControl.h"
 #include "nsIGenericFactory.h"
 #include "nsIRegion.h"
 #include "nsIRenderingContext.h"
@@ -78,6 +79,48 @@ private:
   bool mDeleteQueued;
 };
 
+Fl_Cursor
+FltkCursor(nsCursor aCursor)
+{
+  switch (aCursor) {
+    case eCursor_wait:
+    case eCursor_spinning:
+      return FL_CURSOR_WAIT;
+    case eCursor_select:
+    case eCursor_vertical_text:
+      return FL_CURSOR_INSERT;
+    case eCursor_hyperlink:
+    case eCursor_grab:
+      return FL_CURSOR_HAND;
+    case eCursor_n_resize: return FL_CURSOR_N;
+    case eCursor_s_resize: return FL_CURSOR_S;
+    case eCursor_w_resize: return FL_CURSOR_W;
+    case eCursor_e_resize: return FL_CURSOR_E;
+    case eCursor_nw_resize: return FL_CURSOR_NW;
+    case eCursor_se_resize: return FL_CURSOR_SE;
+    case eCursor_ne_resize: return FL_CURSOR_NE;
+    case eCursor_sw_resize: return FL_CURSOR_SW;
+    case eCursor_nwse_resize: return FL_CURSOR_NWSE;
+    case eCursor_nesw_resize: return FL_CURSOR_NESW;
+    case eCursor_row_resize:
+    case eCursor_ns_resize:
+      return FL_CURSOR_NS;
+    case eCursor_col_resize:
+    case eCursor_ew_resize:
+      return FL_CURSOR_WE;
+    case eCursor_crosshair:
+    case eCursor_cell:
+      return FL_CURSOR_CROSS;
+    case eCursor_move:
+    case eCursor_grabbing:
+    case eCursor_all_scroll:
+      return FL_CURSOR_MOVE;
+    case eCursor_help: return FL_CURSOR_HELP;
+    case eCursor_none: return FL_CURSOR_NONE;
+    default: return FL_CURSOR_ARROW;
+  }
+}
+
 class nsFltkToolkit : public nsIToolkit
 {
 public:
@@ -92,7 +135,8 @@ public:
 
 NS_IMPL_ISUPPORTS1(nsFltkToolkit, nsIToolkit)
 
-class nsFltkWidget : public nsBaseWidget, public nsIFltkPaintTarget, public nsSupportsWeakReference
+class nsFltkWidget : public nsBaseWidget, public nsIFltkPaintTarget,
+                     public nsSupportsWeakReference, public nsIKBStateControl
 {
 public:
   nsFltkWidget()
@@ -149,7 +193,22 @@ public:
   {
     return mWindow ? mWindow->CaptureMouse(aCapture) : NS_ERROR_NOT_INITIALIZED;
   }
+  NS_IMETHOD CancelIMEComposition()
+  {
+    Fl::compose_reset();
+    return NS_OK;
+  }
+  NS_IMETHOD ResetInputState() { return NS_ERROR_NOT_IMPLEMENTED; }
+  NS_IMETHOD SetIMEOpenState(PRBool) { return NS_ERROR_NOT_IMPLEMENTED; }
+  NS_IMETHOD GetIMEOpenState(PRBool* aOpen)
+  {
+    NS_ENSURE_ARG_POINTER(aOpen);
+    *aOpen = PR_FALSE;
+    return NS_ERROR_NOT_IMPLEMENTED;
+  }
   NS_IMETHOD SetTitle(const nsAString& aTitle);
+  NS_IMETHOD SetCursor(nsCursor aCursor);
+  using nsBaseWidget::SetCursor;
   NS_IMETHOD WidgetToScreen(const nsRect& aSource, nsRect& aResult);
   NS_IMETHOD ScreenToWidget(const nsRect& aSource, nsRect& aResult);
   virtual void* GetNativeData(PRUint32 aType);
@@ -199,6 +258,7 @@ public:
 private:
   void DestroyNative();
   int HandleKey(int aEvent);
+  void DispatchCommittedText(const nsACString& aText);
   nsCOMPtr<nsIFltkDrawingSurface> mSurface;
   NativeWindow* mWindow;
   nsIWidget* mParent; // The parent's child list owns a reference to this widget.
@@ -206,8 +266,8 @@ private:
   PRInt32 mPreferredHeight;
 };
 
-NS_IMPL_ISUPPORTS_INHERITED2(nsFltkWidget, nsBaseWidget, nsIFltkPaintTarget,
-                             nsISupportsWeakReference)
+NS_IMPL_ISUPPORTS_INHERITED3(nsFltkWidget, nsBaseWidget, nsIFltkPaintTarget,
+                             nsISupportsWeakReference, nsIKBStateControl)
 
 std::list<NativeWindow*> NativeWindow::sWindows;
 NativeWindow* NativeWindow::sMouseCapture = nsnull;
@@ -253,7 +313,11 @@ NativeWindow::handle(int aEvent)
   CallbackScope scope(this);
   // Let FLTK route events to native child windows first.
   int handled = Fl_Window::handle(aEvent);
-  if (mOwner && (aEvent == FL_FOCUS || aEvent == FL_UNFOCUS || !handled))
+  // FLTK considers hover events handled even when its group has no child
+  // recipient. Deliver them to Gecko at the window that owns the hover.
+  const bool hover = (aEvent == FL_ENTER || aEvent == FL_LEAVE || aEvent == FL_MOVE) &&
+                     (children() == 0 || Fl::belowmouse() == this);
+  if (mOwner && (hover || aEvent == FL_FOCUS || aEvent == FL_UNFOCUS || !handled))
     return mOwner->HandleInput(aEvent) || handled;
   return handled;
 }
@@ -392,6 +456,7 @@ nsFltkWidget::Create(nsIWidget* aParent, const nsRect& aRect, EVENT_CALLBACK aCa
   mWindow = new NativeWindow(this, mBounds);
   Fl_Group::current(previousGroup);
   NS_ENSURE_TRUE(mWindow, NS_ERROR_OUT_OF_MEMORY);
+  mWindow->default_cursor(FltkCursor(mCursor));
   if (parentWindow)
     parentWindow->add(*mWindow);
   if (mWindowType == eWindowType_popup)
@@ -559,6 +624,15 @@ nsFltkWidget::SetTitle(const nsAString& aTitle)
   NS_ENSURE_STATE(mWindow);
   mWindow->copy_label(NS_ConvertUTF16toUTF8(aTitle).get());
   return NS_OK;
+}
+
+NS_IMETHODIMP
+nsFltkWidget::SetCursor(nsCursor aCursor)
+{
+  NS_ENSURE_ARG(aCursor >= eCursor_standard && aCursor < eCursorCount);
+  if (aCursor != mCursor && mWindow)
+    mWindow->default_cursor(FltkCursor(aCursor));
+  return nsBaseWidget::SetCursor(aCursor);
 }
 
 NS_IMETHODIMP
@@ -758,10 +832,41 @@ KeyCode(int aKey)
   }
 }
 
+void
+nsFltkWidget::DispatchCommittedText(const nsACString& aText)
+{
+  NS_ConvertUTF8toUTF16 text(aText);
+  nsCompositionEvent start(PR_TRUE, NS_COMPOSITION_START, this);
+  nsTextEvent input(PR_TRUE, NS_TEXT_TEXT, this);
+  nsCompositionEvent end(PR_TRUE, NS_COMPOSITION_END, this);
+  SetInputState(start);
+  SetInputState(input);
+  SetInputState(end);
+  input.theText = text.get();
+
+  nsEventStatus status;
+  DispatchEvent(&start, status);
+  if (mWindow)
+    DispatchEvent(&input, status);
+  if (mWindow)
+    DispatchEvent(&end, status);
+}
+
 int
 nsFltkWidget::HandleKey(int aEvent)
 {
   int key = Fl::event_key();
+  // XIM can deliver committed UTF-8 without an accompanying key symbol.
+  // Send the entire commit to Gecko's editor in one composition.
+  int deleteBytes = 0;
+  if (aEvent == FL_KEYBOARD && !key && Fl::event_length() > 0 &&
+      Fl::compose(deleteBytes) && !deleteBytes) {
+    nsCString text;
+    text.Assign(Fl::event_text(), Fl::event_length());
+    DispatchCommittedText(text);
+    return 1;
+  }
+
   nsKeyEvent event(PR_TRUE, aEvent == FL_KEYUP ? NS_KEY_UP : NS_KEY_DOWN, this);
   SetInputState(event);
   event.keyCode = KeyCode(key);
@@ -836,6 +941,7 @@ nsFltkWidget::HandleInput(int aEvent)
         DispatchSimpleEvent(NS_ACTIVATE);
       return 1;
     case FL_UNFOCUS:
+      CancelIMEComposition();
       DispatchSimpleEvent(NS_LOSTFOCUS);
       if (mWindow && mWindowType != eWindowType_child)
         DispatchSimpleEvent(NS_DEACTIVATE);

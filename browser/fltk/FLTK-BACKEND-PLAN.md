@@ -110,6 +110,20 @@ Linux backend passes the release gates.
   repeated open/close cycles. Track legacy plug-in support separately
   because its native-window contract can introduce an Xt dependency.
 
+### Platform services
+
+| Service | Gecko entry point | Implementation | Verification |
+| --- | --- | --- | --- |
+| Clipboard and PRIMARY | `@mozilla.org/widget/clipboard;1` | FLTK clipboard and X11 selections | Unicode crossed between RetroZilla and a separate X client. Rich formats remain open. |
+| Drag and drop | `@mozilla.org/widget/dragservice;1` | FLTK drag service and Gecko drop policy | External file and text drops, outgoing link and text drags, and drops between browser windows passed under Xvfb. |
+| Cursors | `nsIWidget::SetCursor` | FLTK window cursors | Xvfb confirmed distinct arrow, crosshair, text, pointer, and hidden cursors. Custom cursor images remain unsupported. |
+| Screen information | `@mozilla.org/gfx/screenmanager;1` | FLTK screen manager | Screen geometry and depth passed under Xvfb. Interactive multi-monitor coverage remains open. |
+| Look and feel | `@mozilla.org/widget/lookandfeel;1` | FLTK system colors and shared Gecko preferences | Browser and XUL control smoke tests passed. |
+| File picker | `@mozilla.org/filepicker;1` | Gecko's built-in XUL picker on FLTK windows | Open, cancel, and Save As passed in the stock browser. Folder and multiple-file selection remain unverified. |
+| IME and composition | `NS_COMPOSITION_*`, `NS_TEXT_TEXT`, and `nsIKBStateControl` | FLTK X11 commits and composition cancellation | Compose, dead keys, multi-character commits, and cancellation on editor focus change passed under Xvfb. Inline preedit and desktop IME integration remain open. |
+| Printing | `nsIDeviceContext::GetDeviceContextFor` | FLTK device context returns unsupported | Printing and print-to-file remain open. |
+| Accessibility | `@mozilla.org/accessibilityService;1` | Gecko accessibility service | FLTK platform integration remains open. |
+
 ## 5. Stabilize and qualify the backend
 
 - Add repeatable Xvfb checks for startup, paint, user input, focus changes,
