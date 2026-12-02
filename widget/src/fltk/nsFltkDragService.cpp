@@ -5,6 +5,8 @@
 #include "nsIGenericFactory.h"
 #include "nsGUIEvent.h"
 #include "nsIWidget.h"
+#include "nsIClipboard.h"
+#include "nsIClipboardHelper.h"
 #include "nsServiceManagerUtils.h"
 #include "nsISupportsPrimitives.h"
 #include "nsString.h"
@@ -33,15 +35,12 @@ public:
 class nsFltkDragService : public nsBaseDragService, public nsIFltkDrop
 {
 public:
-  nsFltkDragService() : mPending(false), mURIList(false), mGeneration(0) {}
+  nsFltkDragService() : mPending(false), mURIList(false), mOutgoing(false), mGeneration(0) {}
   virtual ~nsFltkDragService() { Fl::remove_timeout(Expire, this); }
 
   NS_DECL_ISUPPORTS_INHERITED
-  NS_IMETHOD InvokeDragSession(nsIDOMNode*, nsISupportsArray*,
-                               nsIScriptableRegion*, PRUint32)
-  {
-    return NS_ERROR_NOT_IMPLEMENTED;
-  }
+  NS_IMETHOD InvokeDragSession(nsIDOMNode* aNode, nsISupportsArray* aTransferables,
+                               nsIScriptableRegion* aRegion, PRUint32 aActions);
   NS_IMETHOD EndDragSession();
   NS_IMETHOD GetNumDropItems(PRUint32* aCount);
   NS_IMETHOD GetData(nsITransferable* aTransferable, PRUint32 aIndex);
@@ -59,11 +58,81 @@ private:
   nsTArray<nsCString> mItems;
   bool mPending;
   bool mURIList;
+  bool mOutgoing;
   PRUint32 mGeneration;
 };
 
 NS_IMPL_ISUPPORTS_INHERITED1(nsFltkDragService, nsBaseDragService, nsIFltkDrop)
 NS_GENERIC_FACTORY_CONSTRUCTOR(nsFltkDragService)
+
+bool
+ReadDragText(nsITransferable* aTransferable, nsString& aText)
+{
+  const char* const flavors[] = { kURLDataMime, kURLMime, kUnicodeMime };
+  for (PRUint32 i = 0; i < sizeof(flavors) / sizeof(flavors[0]); ++i) {
+    nsCOMPtr<nsISupports> data;
+    PRUint32 length;
+    if (NS_FAILED(aTransferable->GetTransferData(flavors[i], getter_AddRefs(data), &length)))
+      continue;
+    nsCOMPtr<nsISupportsString> value = do_QueryInterface(data);
+    if (!value || NS_FAILED(value->GetData(aText)) || aText.IsEmpty())
+      continue;
+    if (!strcmp(flavors[i], kURLMime)) {
+      PRInt32 newline = aText.FindChar('\n');
+      if (newline >= 0)
+        aText.Truncate(newline);
+    }
+    if (!aText.IsEmpty())
+      return true;
+  }
+  return false;
+}
+
+NS_IMETHODIMP
+nsFltkDragService::InvokeDragSession(nsIDOMNode* aNode, nsISupportsArray* aTransferables,
+                                    nsIScriptableRegion* aRegion, PRUint32 aActions)
+{
+  NS_ENSURE_ARG_POINTER(aTransferables);
+  NS_ENSURE_STATE(!mOutgoing && !mDoingDrag && Fl::first_window() && Fl::pushed());
+  NS_ENSURE_TRUE(aActions & DRAGDROP_ACTION_COPY, NS_ERROR_NOT_IMPLEMENTED);
+
+  PRUint32 count = 0;
+  aTransferables->Count(&count);
+  nsAutoString text;
+  for (PRUint32 i = 0; i < count; ++i) {
+    nsCOMPtr<nsISupports> item = dont_AddRef(aTransferables->ElementAt(i));
+    nsCOMPtr<nsITransferable> transferable = do_QueryInterface(item);
+    nsAutoString value;
+    if (transferable && ReadDragText(transferable, value)) {
+      if (!text.IsEmpty())
+        text.Append(PRUnichar('\n'));
+      text.Append(value);
+    }
+  }
+  NS_ENSURE_TRUE(!text.IsEmpty(), NS_ERROR_NOT_AVAILABLE);
+
+  nsresult rv;
+  nsCOMPtr<nsIClipboardHelper> clipboard =
+    do_GetService("@mozilla.org/widget/clipboardhelper;1", &rv);
+  NS_ENSURE_SUCCESS(rv, rv);
+  rv = nsBaseDragService::InvokeDragSession(aNode, aTransferables, aRegion, aActions);
+  NS_ENSURE_SUCCESS(rv, rv);
+  rv = StartDragSession();
+  NS_ENSURE_SUCCESS(rv, rv);
+
+  // FLTK 1.3 reads the outgoing text from the PRIMARY buffer. Publish it
+  // through Gecko's clipboard service so its native ownership cache stays
+  // in sync. CLIPBOARD is independent.
+  mOutgoing = true;
+  mDragAction = DRAGDROP_ACTION_COPY;
+  rv = clipboard->CopyStringToClipboard(text, nsIClipboard::kSelectionClipboard);
+  if (NS_SUCCEEDED(rv) && mDoingDrag && Fl::first_window() && Fl::pushed())
+    Fl::dnd();
+  mOutgoing = false;
+  if (mDoingDrag)
+    EndDragSession();
+  return rv;
+}
 
 NS_IMETHODIMP
 nsFltkDragService::EndDragSession()
@@ -183,6 +252,8 @@ nsFltkDragService::Expire(void* aData)
 int
 nsFltkDragService::Handle(nsIWidget* aWidget, Fl_Window* aWindow, int aEvent)
 {
+  if (mOutgoing)
+    return 0;
   nsCOMPtr<nsIWidget> target = do_QueryReferent(mTarget);
   if (aEvent == FL_DND_ENTER) {
     if (mDoingDrag)
